@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matching Engine — Trading Terminal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0A0E11; --panel:#11171C; --panel2:#161D24; --rule:#212B33;
+  --ink:#D7E3EB; --dim:#7A8B98; --faint:#495863;
+  --bid:#3FB980; --bid-bg:rgba(63,185,128,.13);
+  --ask:#E0603E; --ask-bg:rgba(224,96,62,.13);
+  --mine:#F0C674; --accent:#5BC8DE;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:'IBM Plex Sans Condensed',system-ui,sans-serif; font-size:14px;
+  -webkit-font-smoothing:antialiased;
+}
+.mono{font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+
+/* ---- top bar ---- */
+.bar{
+  display:flex;align-items:center;gap:22px;flex-wrap:wrap;
+  border-bottom:1px solid var(--rule);background:var(--panel);
+  padding:9px 16px;position:sticky;top:0;z-index:10;
+}
+.bar h1{margin:0;font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none;margin-right:8px;display:inline-block}
+.dot.on{background:var(--bid);box-shadow:0 0 0 3px rgba(63,185,128,.15)}
+.dot.bad{background:var(--ask)}
+.kv{display:flex;flex-direction:column;gap:1px}
+.kv .k{font-size:9px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim)}
+.kv .v{font-size:15px;font-weight:500}
+.grow{margin-left:auto}
+
+/* ---- layout ---- */
+.wrap{display:grid;grid-template-columns:340px 1fr 300px;gap:1px;background:var(--rule);min-height:calc(100vh - 42px)}
+@media(max-width:1100px){.wrap{grid-template-columns:1fr}}
+.col{background:var(--bg);display:flex;flex-direction:column;gap:1px}
+.card{background:var(--panel);padding:0}
+.card h2{
+  margin:0;padding:9px 13px;font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--dim);border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:center;
+}
+.card h2 .r{margin-left:auto;color:var(--faint);letter-spacing:.04em;text-transform:none;font-size:11px}
+
+/* ---- ladder ---- */
+.ladder{width:100%;border-collapse:collapse}
+.ladder td{padding:2px 10px;font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums;font-size:13px;position:relative}
+.ladder .sz{width:38%;color:var(--dim)}
+.ladder .px{width:24%;text-align:center;font-weight:600}
+.ladder .ct{width:14%;text-align:right;color:var(--faint);font-size:11px}
+.ladder tr.ask .px{color:var(--ask)}
+.ladder tr.bid .px{color:var(--bid)}
+.ladder .bar{position:absolute;top:1px;bottom:1px;right:0;border:0;padding:0;z-index:0}
+tr.bid .bar{background:var(--bid-bg)}
+tr.ask .bar{background:var(--ask-bg)}
+.ladder td span{position:relative;z-index:1}
+.ladder tr.mine td{box-shadow:inset 3px 0 0 var(--mine)}
+.spreadrow td{
+  text-align:center;padding:6px;color:var(--dim);font-size:11px;
+  background:var(--panel2);border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);
+  letter-spacing:.06em;
+}
+.spreadrow b{color:var(--ink)}
+.clickpx{cursor:pointer}
+.clickpx:hover td{background:rgba(91,200,222,.08)}
+
+/* ---- order entry ---- */
+.entry{padding:12px 13px;display:grid;gap:9px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);display:block;margin-bottom:3px}
+input,select{
+  width:100%;background:var(--bg);border:1px solid var(--rule);color:var(--ink);
+  padding:7px 9px;font-family:'IBM Plex Mono',monospace;font-size:14px;border-radius:0;
+}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:2px}
+button{
+  border:1px solid var(--rule);background:var(--panel2);color:var(--ink);
+  padding:10px;font-family:'IBM Plex Sans Condensed',sans-serif;font-size:13px;
+  font-weight:700;letter-spacing:.09em;text-transform:uppercase;cursor:pointer;
+}
+button:hover{border-color:var(--faint)}
+button.buy{background:rgba(63,185,128,.16);border-color:rgba(63,185,128,.45);color:var(--bid)}
+button.buy:hover{background:rgba(63,185,128,.26)}
+button.sell{background:rgba(224,96,62,.16);border-color:rgba(224,96,62,.45);color:var(--ask)}
+button.sell:hover{background:rgba(224,96,62,.26)}
+button.ghost{font-size:11px;padding:7px;letter-spacing:.06em}
+
+/* ---- tables ---- */
+table.list{width:100%;border-collapse:collapse;font-family:'IBM Plex Mono',monospace;font-size:12px;font-variant-numeric:tabular-nums}
+table.list th{
+  text-align:left;padding:5px 10px;font-size:9px;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--faint);font-weight:500;font-family:'IBM Plex Sans Condensed',sans-serif;
+  border-bottom:1px solid var(--rule);position:sticky;top:0;background:var(--panel);
+}
+table.list td{padding:3px 10px;border-bottom:1px solid rgba(33,43,51,.5)}
+table.list tr:hover td{background:var(--panel2)}
+.scroll{max-height:250px;overflow-y:auto}
+.scroll::-webkit-scrollbar{width:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--rule)}
+.b{color:var(--bid)} .s{color:var(--ask)} .m{color:var(--mine)}
+.right{text-align:right}
+.empty{padding:16px 13px;color:var(--faint);font-size:12px;text-align:center}
+
+/* ---- stats ---- */
+.stats{padding:11px 13px;display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.stat .k{font-size:9px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim)}
+.stat .v{font-family:'IBM Plex Mono',monospace;font-size:15px;font-variant-numeric:tabular-nums;margin-top:1px}
+.stat .v small{font-size:10px;color:var(--dim);margin-left:3px}
+.note{padding:0 13px 12px;color:var(--faint);font-size:11px;line-height:1.5}
+.simctl{padding:11px 13px;display:grid;gap:8px}
+.simrow{display:flex;gap:6px;align-items:center}
+.simrow button{flex:1}
+.rates{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.rates button{padding:6px 2px;font-size:10px;letter-spacing:.02em}
+.rates button.active{border-color:var(--accent);color:var(--accent)}
+.offline{padding:40px 20px;text-align:center;color:var(--dim);line-height:1.7}
+.offline code{font-family:'IBM Plex Mono',monospace;background:var(--panel2);padding:2px 6px;color:var(--ink)}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <h1><span class="dot" id="dot"></span>Matching Engine</h1>
+  <div class="kv"><span class="k">Bid</span><span class="v mono b" id="bbid">—</span></div>
+  <div class="kv"><span class="k">Ask</span><span class="v mono s" id="bask">—</span></div>
+  <div class="kv"><span class="k">Spread</span><span class="v mono" id="bspr">—</span></div>
+  <div class="kv"><span class="k">Mid</span><span class="v mono" id="bmid">—</span></div>
+  <div class="kv grow"><span class="k">Orders/sec</span><span class="v mono" id="bmps">—</span></div>
+  <div class="kv"><span class="k">Trades</span><span class="v mono" id="btrades">—</span></div>
+  <div class="kv"><span class="k">Resting</span><span class="v mono" id="brest">—</span></div>
+</div>
+
+<div id="offline" class="offline">
+  Connecting to the venue…<br><br>
+  Start it with <code>cd web &amp;&amp; npm install ws &amp;&amp; node venue_bridge.js</code>
+</div>
+
+<div class="wrap" id="app" style="display:none">
+
+  <!-- left: ladder -->
+  <div class="col">
+    <div class="card">
+      <h2>Market depth <span class="r" id="depthnote"></span></h2>
+      <table class="ladder" id="ladder"></table>
+    </div>
+  </div>
+
+  <!-- middle: blotters -->
+  <div class="col">
+    <div class="card">
+      <h2>Working orders <span class="r" id="worknote"></span></h2>
+      <div class="scroll" id="workwrap"><table class="list" id="working"></table></div>
+    </div>
+    <div class="card">
+      <h2>Execution history</h2>
+      <div class="scroll" id="execwrap"><table class="list" id="execs"></table></div>
+    </div>
+    <div class="card">
+      <h2>Time &amp; sales</h2>
+      <div class="scroll" id="tapewrap"><table class="list" id="tape"></table></div>
+    </div>
+  </div>
+
+  <!-- right: entry, sim, stats -->
+  <div class="col">
+    <div class="card">
+      <h2>Order entry</h2>
+      <div class="entry">
+        <div class="row">
+          <div><label for="type">Type</label>
+            <select id="type"><option value="L">Limit</option><option value="M">Market</option><option value="I">IOC</option></select>
+          </div>
+          <div><label for="qty">Quantity</label><input id="qty" class="mono" type="number" value="100" min="1"></div>
+        </div>
+        <div><label for="px">Price (ticks)</label><input id="px" class="mono" type="number" value="32768" min="1" max="65535"></div>
+        <div class="btns">
+          <button class="buy" id="buy">Buy</button>
+          <button class="sell" id="sell">Sell</button>
+        </div>
+        <div class="btns">
+          <button class="ghost" id="cancelall">Cancel all</button>
+          <button class="ghost" id="joinbid">Join bid</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Market simulation</h2>
+      <div class="simctl">
+        <div class="simrow">
+          <button id="simtoggle">Pause</button>
+          <button class="ghost" id="reset">Reset market</button>
+        </div>
+        <div>
+          <label>Order rate</label>
+          <div class="rates" id="rates">
+            <button data-r="1000">1K</button>
+            <button data-r="10000">10K</button>
+            <button data-r="100000">100K</button>
+            <button data-r="0">Max</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>System statistics</h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Orders accepted</div><div class="v" id="sorders">—</div></div>
+        <div class="stat"><div class="k">Executions</div><div class="v" id="sexec">—</div></div>
+        <div class="stat"><div class="k">Book depth</div><div class="v" id="sdepth">—</div></div>
+        <div class="stat"><div class="k">Self-match blocks</div><div class="v" id="ssmp">—</div></div>
+      </div>
+      <h2 style="border-top:1px solid var(--rule)">Gateway command latency <span class="r" id="latn"></span></h2>
+      <div class="stats">
+        <div class="stat"><div class="k">Mean</div><div class="v" id="lmean">—</div></div>
+        <div class="stat"><div class="k">Median</div><div class="v" id="lp50">—</div></div>
+        <div class="stat"><div class="k">p95</div><div class="v" id="lp95">—</div></div>
+        <div class="stat"><div class="k">p99</div><div class="v" id="lp99">—</div></div>
+      </div>
+      <div class="note" id="latnote"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+const fmt = n => (n === undefined || n === null) ? '—' : n.toLocaleString('en-US');
+const ns  = v => v === 0 || v ? (v < 1000 ? v + ' ns'
+                               : v < 1e6 ? (v/1000).toFixed(1) + ' µs'
+                               : (v/1e6).toFixed(2) + ' ms') : '—';
+
+let ws = null, last = null, myPrices = new Set();
+
+// ---- rendering -------------------------------------------------------------
+
+function renderLadder(d) {
+  const bids = d.bids || [], asks = d.asks || [];
+  // Scale the depth bars against the largest resting size on screen, so the
+  // shape of liquidity is visible rather than every bar being full width.
+  let peak = 1;
+  for (const l of bids) peak = Math.max(peak, l[1]);
+  for (const l of asks) peak = Math.max(peak, l[1]);
+
+  const row = (l, side) => {
+    const pct = Math.max(2, 100 * l[1] / peak);
+    const mine = myPrices.has(l[0]) ? ' mine' : '';
+    return `<tr class="${side}${mine} clickpx" data-px="${l[0]}">
+      <td class="sz right"><div class="bar" style="width:${pct}%"></div><span>${fmt(l[1])}</span></td>
+      <td class="px"><span>${fmt(l[0])}</span></td>
+      <td class="ct"><span>${l[2]}</span></td></tr>`;
+  };
+
+  // Asks descend to the touch, bids descend away from it: the spread sits in
+  // the middle, which is how a ladder is read.
+  const askRows = asks.slice().reverse().map(l => row(l, 'ask')).join('');
+  const bidRows = bids.map(l => row(l, 'bid')).join('');
+  const spr = (d.spread >= 0)
+    ? `<tr class="spreadrow"><td colspan="3">spread <b>${d.spread}</b> &nbsp;·&nbsp; mid <b>${d.mid.toFixed(1)}</b></td></tr>`
+    : `<tr class="spreadrow"><td colspan="3">no two-sided market</td></tr>`;
+  $('ladder').innerHTML = askRows + spr + bidRows;
+  $('depthnote').textContent = `${bids.length}×${asks.length} levels`;
+
+  for (const tr of $('ladder').querySelectorAll('.clickpx')) {
+    tr.onclick = () => { $('px').value = tr.dataset.px; };
+  }
+}
+
+function renderWorking(d) {
+  const w = d.working || [];
+  myPrices = new Set(w.map(o => o.px));
+  $('worknote').textContent = w.length ? `${w.length} live` : '';
+  if (!w.length) { $('workwrap').innerHTML = '<div class="empty">No working orders</div>'; return; }
+  $('workwrap').innerHTML = `<table class="list"><thead><tr>
+      <th>Order</th><th>Side</th><th class="right">Price</th>
+      <th class="right">Leaves</th><th></th></tr></thead><tbody>` +
+    w.map(o => `<tr>
+      <td class="m">#${o.cl}</td>
+      <td class="${o.side === 'B' ? 'b' : 's'}">${o.side === 'B' ? 'BUY' : 'SELL'}</td>
+      <td class="right">${fmt(o.px)}</td>
+      <td class="right">${fmt(o.leaves)}</td>
+      <td class="right"><a href="#" data-cl="${o.cl}" style="color:var(--dim);text-decoration:none">✕</a></td>
+    </tr>`).join('') + '</tbody></table>';
+  for (const a of $('workwrap').querySelectorAll('a[data-cl]')) {
+    a.onclick = (e) => { e.preventDefault(); send({cmd:'cancel', cl:Number(a.dataset.cl)}); };
+  }
+}
+
+function renderExecs(d) {
+  const e = (d.execs || []).slice().reverse();
+  if (!e.length) { $('execwrap').innerHTML = '<div class="empty">No executions yet</div>'; return; }
+  $('execwrap').innerHTML = `<table class="list"><thead><tr>
+      <th>Exec</th><th>Order</th><th>Status</th>
+      <th class="right">Price</th><th class="right">Qty</th></tr></thead><tbody>` +
+    e.map(x => `<tr>
+      <td class="mono" style="color:var(--faint)">${x.exec ? '#' + x.exec : '—'}</td>
+      <td class="m">#${x.cl}</td>
+      <td class="${x.kind === 'FILL' || x.kind === 'PARTIAL' ? 'b' : x.kind === 'REJECT' ? 's' : ''}">${x.kind}</td>
+      <td class="right">${x.px ? fmt(x.px) : '—'}</td>
+      <td class="right">${x.qty ? fmt(x.qty) : '—'}</td>
+    </tr>`).join('') + '</tbody></table>';
+}
+
+function renderTape(d) {
+  const t = (d.tape || []).slice().reverse();
+  if (!t.length) { $('tapewrap').innerHTML = '<div class="empty">No trades yet</div>'; return; }
+  $('tapewrap').innerHTML = `<table class="list"><thead><tr>
+      <th>Exec</th><th class="right">Price</th><th class="right">Qty</th><th>Aggressor</th></tr></thead><tbody>` +
+    t.map(x => `<tr>
+      <td class="mono" style="color:var(--faint)">#${x.id}</td>
+      <td class="right ${x.aggr === 'B' ? 'b' : 's'}">${fmt(x.px)}</td>
+      <td class="right">${fmt(x.qty)}</td>
+      <td class="${x.aggr === 'B' ? 'b' : 's'}">${x.aggr === 'B' ? 'BUY' : 'SELL'}</td>
+    </tr>`).join('') + '</tbody></table>';
+}
+
+function renderStats(d) {
+  const s = d.stats || {}, l = s.lat || {};
+  $('bbid').textContent = d.bid >= 0 ? fmt(d.bid) : '—';
+  $('bask').textContent = d.ask >= 0 ? fmt(d.ask) : '—';
+  $('bspr').textContent = d.spread >= 0 ? d.spread : '—';
+  $('bmid').textContent = d.mid ? d.mid.toFixed(1) : '—';
+  $('bmps').textContent = fmt(Math.round(s.mps || 0));
+  $('btrades').textContent = fmt(s.trades);
+  $('brest').textContent = fmt(s.resting);
+
+  $('sorders').textContent = fmt(s.orders);
+  $('sexec').textContent = fmt(s.executions);
+  $('sdepth').innerHTML = `${s.depth_bids || 0}<small>×</small>${s.depth_asks || 0}`;
+  $('ssmp').textContent = fmt(s.smp);
+
+  $('latn').textContent = l.n ? `${fmt(l.n)} samples` : 'no samples yet';
+  $('lmean').textContent = l.n ? ns(Math.round(l.mean)) : '—';
+  $('lp50').textContent  = l.n ? ns(l.p50) : '—';
+  $('lp95').textContent  = l.n ? ns(l.p95) : '—';
+  $('lp99').textContent  = l.n ? ns(l.p99) : '—';
+  $('latnote').innerHTML = l.n
+    ? 'Measured inside the venue around each gateway command: validation, id '
+      + 'translation, matching and execution reporting. It excludes browser and '
+      + 'WebSocket time, and it is not the matching engine in isolation — that '
+      + 'is <code>make bench-match</code>.'
+    : 'Populates when you send an order. Simulated flow is measured separately '
+      + 'because a simulated client\'s own decision logic is not the venue\'s cost.';
+
+  const sim = d.sim || {};
+  $('simtoggle').textContent = sim.running ? 'Pause' : 'Run';
+  for (const b of $('rates').children)
+    b.classList.toggle('active', Number(b.dataset.r) === sim.rate);
+  $('dot').className = 'dot ' + (d.crossed ? 'bad' : 'on');
+}
+
+function render(d) {
+  last = d;
+  $('offline').style.display = 'none';
+  $('app').style.display = '';
+  renderWorking(d);     // sets myPrices, which the ladder highlights
+  renderLadder(d);
+  renderExecs(d);
+  renderTape(d);
+  renderStats(d);
+}
+
+// ---- transport -------------------------------------------------------------
+
+function send(msg) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+}
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}`);
+  ws.onmessage = e => { try { render(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  ws.onclose = () => {
+    $('dot').className = 'dot';
+    setTimeout(connect, 1000);      // the venue may just be restarting
+  };
+  ws.onerror = () => ws.close();
+}
+connect();
+
+// ---- controls --------------------------------------------------------------
+
+function submit(side) {
+  const type = $('type').value;
+  const qty  = Number($('qty').value);
+  const px   = Number($('px').value);
+  if (!Number.isInteger(qty) || qty < 1) return;
+  send({cmd:'new', side, type, qty, px});
+}
+$('buy').onclick  = () => submit('B');
+$('sell').onclick = () => submit('S');
+$('cancelall').onclick = () => send({cmd:'cancel_all'});
+$('joinbid').onclick = () => { if (last && last.bid >= 0) $('px').value = last.bid; };
+$('reset').onclick = () => send({cmd:'reset'});
+$('simtoggle').onclick = () => send({cmd:'sim', run: !(last && last.sim && last.sim.running)});
+for (const b of $('rates').children)
+  b.onclick = () => send({cmd:'sim', rate: Number(b.dataset.r), run:true});
+
+// Market orders have no price; disabling the field says so without a dialog.
+$('type').onchange = () => {
+  const m = $('type').value === 'M';
+  $('px').disabled = m;
+  $('px').style.opacity = m ? .4 : 1;
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'b' || e.key === 'B') submit('B');
+  if (e.key === 's' || e.key === 'S') submit('S');
+  if (e.key === 'Escape') send({cmd:'cancel_all'});
+});
+</script>
+</body>
+</html>

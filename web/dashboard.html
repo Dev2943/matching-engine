@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order Book Engine — live telemetry</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0C1114;        /* instrument case */
+  --panel:#12191E;
+  --panel-hi:#18222A;
+  --rule:#22303A;
+  --ink:#D5E2EA;
+  --ink-dim:#7B8F9C;
+  --ink-faint:#4A5C68;
+  --phosphor:#5EE6C4;  /* the trace */
+  --amber:#FFB454;     /* the tail */
+  --alarm:#FF6B6B;
+  --bid:#5EE6C4;
+  --ask:#FF9E64;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:'IBM Plex Sans Condensed',system-ui,sans-serif;
+  font-size:15px;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 20px 56px}
+
+/* ---- status strip ---- */
+.strip{
+  display:flex;align-items:center;gap:26px;flex-wrap:wrap;
+  border:1px solid var(--rule);background:var(--panel);
+  padding:12px 16px;margin-bottom:18px;
+}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand h1{
+  font-size:15px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;margin:0;
+}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ink-faint);flex:none}
+.dot.on{background:var(--phosphor);box-shadow:0 0 0 3px rgba(94,230,196,.16)}
+.dot.bad{background:var(--alarm);box-shadow:0 0 0 3px rgba(255,107,107,.16)}
+@media (prefers-reduced-motion:no-preference){
+  .dot.on{animation:pulse 2.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+}
+.stat{display:flex;flex-direction:column;gap:2px;min-width:0}
+.stat .k{
+  font-size:10px;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-dim);
+}
+.stat .v{font-family:'IBM Plex Mono',monospace;font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}
+.v .u{font-size:11px;color:var(--ink-dim);margin-left:3px}
+
+/* ---- panels ---- */
+.panel{border:1px solid var(--rule);background:var(--panel);margin-bottom:14px}
+.phead{
+  display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+  padding:11px 16px;border-bottom:1px solid var(--rule);
+}
+.phead h2{
+  margin:0;font-size:11px;letter-spacing:.15em;text-transform:uppercase;
+  font-weight:600;color:var(--ink-dim);
+}
+.phead .note{font-size:12px;color:var(--ink-faint);margin-left:auto}
+.pcts{display:flex;gap:16px;font-family:'IBM Plex Mono',monospace;font-size:13px;font-variant-numeric:tabular-nums}
+.pcts b{font-weight:600;color:var(--ink)}
+.pcts span{color:var(--ink-dim)}
+.pcts .tail b{color:var(--amber)}
+canvas{display:block;width:100%}
+
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.cols{grid-template-columns:1fr}}
+
+/* ---- books ---- */
+.books{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:1px;background:var(--rule)}
+.book{background:var(--panel);padding:13px 15px}
+.book .sym{
+  font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-dim);
+  margin-bottom:9px;display:flex;justify-content:space-between;
+}
+.book .spread{color:var(--ink-faint)}
+.quote{display:grid;grid-template-columns:1fr auto;gap:3px 10px;font-family:'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums}
+.px{font-size:20px;font-weight:500;line-height:1.25}
+.px.b{color:var(--bid)} .px.a{color:var(--ask)}
+.qty{font-size:12px;color:var(--ink-dim);align-self:center;text-align:right}
+
+/* ---- suppression / ring bars ---- */
+.meters{padding:14px 16px;display:grid;gap:14px}
+.meter .top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.meter .lab{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-dim)}
+.meter .num{font-family:'IBM Plex Mono',monospace;font-size:14px;font-variant-numeric:tabular-nums}
+.track{height:6px;background:var(--panel-hi);overflow:hidden}
+.fill{height:100%;width:0;background:var(--phosphor);transition:width .28s ease}
+.fill.warn{background:var(--amber)} .fill.bad{background:var(--alarm)}
+.meter .exp{font-size:12px;color:var(--ink-faint);margin-top:6px;line-height:1.45}
+
+.banner{
+  display:none;border:1px solid var(--amber);background:rgba(255,180,84,.08);
+  padding:11px 15px;margin-bottom:14px;font-size:13px;color:var(--amber);line-height:1.5;
+}
+.banner.show{display:block}
+.banner b{font-weight:600}
+.offline{
+  display:none;border:1px solid var(--rule);background:var(--panel);
+  padding:26px;text-align:center;color:var(--ink-dim);font-size:14px;line-height:1.6;
+}
+.offline.show{display:block}
+.offline code{font-family:'IBM Plex Mono',monospace;color:var(--ink);background:var(--panel-hi);padding:2px 6px}
+footer{margin-top:22px;font-size:12px;color:var(--ink-faint);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="strip">
+    <div class="brand"><span class="dot" id="dot"></span><h1>Order Book Engine</h1></div>
+    <div class="stat"><span class="k">Throughput</span><span class="v" id="mps">—</span></div>
+    <div class="stat"><span class="k">Resting orders</span><span class="v" id="live">—</span></div>
+    <div class="stat"><span class="k">Stale refs</span><span class="v" id="stale">—</span></div>
+    <div class="stat"><span class="k">Messages</span><span class="v" id="applied">—</span></div>
+  </div>
+
+  <div class="offline" id="offline">
+    Waiting for the engine.<br>
+    Start it with <code>node web/bridge.js</code> from the project root.
+  </div>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="panel">
+    <div class="phead">
+      <h2>Tick to book</h2>
+      <div class="pcts" id="t2bPcts"></div>
+      <span class="note">bytes arrived → book updated</span>
+    </div>
+    <canvas id="t2b" height="248"></canvas>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <div class="phead">
+        <h2>Service time</h2>
+        <div class="pcts" id="svcPcts"></div>
+      </div>
+      <canvas id="svc" height="176"></canvas>
+    </div>
+
+    <div class="panel">
+      <div class="phead"><h2>Top of book</h2><span class="note" id="pubNote"></span></div>
+      <div class="books" id="books"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="meters">
+      <div class="meter">
+        <div class="top"><span class="lab">Publish suppression</span><span class="num" id="supprNum">—</span></div>
+        <div class="track"><div class="fill" id="supprBar"></div></div>
+        <div class="exp">Share of messages that left the touch price and size unchanged, so no update was published. Deep-book activity a top-of-book consumer would discard anyway.</div>
+      </div>
+      <div class="meter">
+        <div class="top"><span class="lab">Ring occupancy</span><span class="num" id="ringNum">—</span></div>
+        <div class="track"><div class="fill" id="ringBar"></div></div>
+        <div class="exp" id="ringExp">Depth of the queue between the decoder and the book. Sustained occupancy means the feed is arriving faster than the book can drain it.</div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    This page reads the same conflating publisher a trading strategy would.
+    It cannot apply backpressure: if it stalls or you close the tab, the engine
+    keeps running at full rate and this simply misses frames.
+  </footer>
+</div>
+
+<script>
+'use strict';
+
+// Mirror of LatencyHistogram in live_stats.hpp. 20 octaves x 4 sub-buckets:
+// resolution stays within 25% of the value across nanoseconds to milliseconds.
+const NBUCKETS = 80;
+function bucketNs(i){
+  if (i < 4) return i;
+  const oct = Math.floor(i / 4) + 1, sub = i % 4;
+  return (4 + sub) * Math.pow(2, oct - 2);
+}
+function nsToBucket(ns){
+  if (ns < 4) return Math.max(0, ns | 0);
+  const oct = 31 - Math.clz32(ns);
+  const sub = (ns >> (oct - 2)) & 3;
+  return Math.min(NBUCKETS - 1, (oct - 1) * 4 + sub);
+}
+function fmtNs(ns){
+  if (ns === 0) return '0';
+  if (ns < 1000) return ns + 'ns';
+  if (ns < 1e6) return (ns / 1000).toFixed(ns < 1e4 ? 1 : 0) + 'µs';
+  return (ns / 1e6).toFixed(2) + 'ms';
+}
+function fmtInt(n){ return n.toLocaleString('en-US'); }
+
+// Canvas at device resolution: a 1px grid line drawn on a scaled context is a
+// blurry 2px smear, which reads as sloppy on exactly the kind of screen a
+// client will be looking at.
+function fitCanvas(c){
+  const r = window.devicePixelRatio || 1;
+  const w = c.clientWidth;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(c.clientHeight * r)) {
+    c.width = Math.round(w * r);
+    c.height = Math.round(c.clientHeight * r);
+  }
+  const ctx = c.getContext('2d');
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  return { ctx, w, h: c.clientHeight };
+}
+
+const GRID_NS = [100, 1000, 10000, 100000, 1000000];
+
+function drawHist(canvas, hist, opts){
+  const { ctx, w, h } = fitCanvas(canvas);
+  const padL = 8, padR = 8, padB = 26, padT = 14;
+  const plotW = w - padL - padR, plotH = h - padT - padB;
+  ctx.clearRect(0, 0, w, h);
+  if (!hist || !hist.buckets) return;
+
+  const css = getComputedStyle(document.documentElement);
+  const C = n => css.getPropertyValue(n).trim();
+
+  // Trim empty tails so the occupied range fills the panel.
+  let lo = 0, hi = NBUCKETS - 1;
+  while (lo < hi && !hist.buckets[lo]) lo++;
+  while (hi > lo && !hist.buckets[hi]) hi--;
+  lo = Math.max(0, lo - 1); hi = Math.min(NBUCKETS - 1, hi + 1);
+  const span = Math.max(1, hi - lo + 1);
+  const bw = plotW / span;
+  const xOf = i => padL + (i - lo) * bw;
+
+  // Counts span several orders of magnitude, so a linear y-axis would render
+  // the tail as a flat line at zero -- and the tail is the interesting part.
+  let peak = 0;
+  for (let i = lo; i <= hi; i++) peak = Math.max(peak, hist.buckets[i]);
+  if (!peak) return;
+  const yOf = v => padT + plotH - (Math.log1p(v) / Math.log1p(peak)) * plotH;
+
+  // Decade gridlines, labelled in the units a reader thinks in.
+  ctx.strokeStyle = C('--rule'); ctx.lineWidth = 1;
+  ctx.fillStyle = C('--ink-faint');
+  ctx.font = '500 10px "IBM Plex Mono", monospace';
+  let lastLabelRight = 0;
+  for (const ns of GRID_NS) {
+    const b = nsToBucket(ns);
+    if (b < lo || b > hi) continue;
+    const x = Math.round(xOf(b)) + .5;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    const lbl = fmtNs(ns);
+    ctx.fillText(lbl, x + 4, h - 9);
+    lastLabelRight = x + 4 + ctx.measureText(lbl).width;
+  }
+
+  // Bars: phosphor below p99, amber beyond it. The colour change is the point --
+  // it shows at a glance how much of the distribution lives in the tail.
+  const p99b = nsToBucket(hist.p99 || 0);
+  for (let i = lo; i <= hi; i++) {
+    const v = hist.buckets[i];
+    if (!v) continue;
+    const x = xOf(i), y = yOf(v);
+    ctx.fillStyle = i > p99b ? C('--amber') : C('--phosphor');
+    ctx.globalAlpha = i > p99b ? .85 : .95;
+    ctx.fillRect(x, y, Math.max(1, bw - 1), padT + plotH - y);
+  }
+  ctx.globalAlpha = 1;
+
+  // Percentile cursors, drawn like scope markers.
+  const cursors = [['p50', hist.p50], ['p99', hist.p99], ['p99.9', hist.p999]];
+  ctx.font = '600 10px "IBM Plex Mono", monospace';
+  for (const [label, ns] of cursors) {
+    if (!ns) continue;
+    const b = nsToBucket(ns);
+    if (b < lo || b > hi) continue;
+    const x = Math.round(xOf(b) + bw / 2) + .5;
+    ctx.strokeStyle = C('--ink-dim');
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(x, padT - 6); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    ctx.setLineDash([]);
+    const t = label + ' ' + fmtNs(ns);
+    const tw = ctx.measureText(t).width;
+    let tx = x + 5;
+    if (tx + tw > w - padR) tx = x - tw - 5;
+    ctx.fillStyle = C('--panel');
+    ctx.fillRect(tx - 3, padT - 13, tw + 6, 13);
+    ctx.fillStyle = C('--ink');
+    ctx.fillText(t, tx, padT - 3);
+  }
+  if (opts && opts.window) {
+    ctx.font = '400 10px "IBM Plex Mono", monospace';
+    const t = fmtInt(hist.n) + ' samples / ' + opts.window.toFixed(2) + 's';
+    const tw = ctx.measureText(t).width;
+    // Skip it rather than overprint the rightmost axis label on a narrow panel.
+    if (w - padR - tw > lastLabelRight + 12) {
+      ctx.fillStyle = C('--ink-faint');
+      ctx.fillText(t, w - padR - tw, h - 9);
+    }
+  }
+}
+
+function pctsHTML(h){
+  if (!h || !h.n) return '';
+  return `<span>p50</span><b>${fmtNs(h.p50)}</b>
+          <span>p99</span><b>${fmtNs(h.p99)}</b>
+          <span class="tail">p99.9</span><b class="tail">${fmtNs(h.p999)}</b>
+          <span>max</span><b>${fmtNs(h.max)}</b>`.replace(/\s+/g,' ');
+}
+
+const $ = id => document.getElementById(id);
+let last = null;
+
+// An older engine binary won't have every field. Render what's there rather
+// than throwing partway through and leaving half the page stale with no clue
+// why -- a silent exception is the worst possible failure for an instrument.
+const num = (v, dflt) => (typeof v === 'number' && isFinite(v)) ? v : dflt;
+
+function render(d){
+  last = d;
+  $('dot').className = 'dot ' + (d.saturated ? 'bad' : 'on');
+  $('offline').classList.remove('show');
+
+  $('mps').innerHTML = (num(d.mps,0)/1e6).toFixed(2) + '<span class="u">M msg/s</span>';
+  $('live').textContent = fmtInt(d.live_orders);
+  $('applied').innerHTML = (d.applied/1e6).toFixed(1) + '<span class="u">M</span>';
+  const st = $('stale');
+  st.textContent = fmtInt(d.stale_refs);
+  st.style.color = d.stale_refs > 0 ? 'var(--amber)' : 'var(--phosphor)';
+
+  const banner = $('banner');
+  if (d.saturated) {
+    banner.className = 'banner show';
+    banner.innerHTML = '<b>Queue saturated.</b> The feed is arriving faster than the book can drain it, so the ring stays full and tick-to-book below is ring depth divided by service rate — Little\'s law, not the engine. Lower the rate until ring occupancy drops.';
+  } else banner.className = 'banner';
+
+  $('t2bPcts').innerHTML = pctsHTML(d.tick_to_book);
+  $('svcPcts').innerHTML = pctsHTML(d.service);
+  drawHist($('t2b'), d.tick_to_book, { window: d.window_s });
+  drawHist($('svc'), d.service, { window: d.window_s });
+
+  const books = $('books');
+  if (books.childElementCount !== d.books.length) {
+    books.innerHTML = d.books.map(b => `
+      <div class="book" data-s="${b.sym}">
+        <div class="sym"><span>SYM ${b.sym}</span><span class="spread"></span></div>
+        <div class="quote">
+          <div class="px b"></div><div class="qty bq"></div>
+          <div class="px a"></div><div class="qty aq"></div>
+        </div>
+      </div>`).join('');
+  }
+  d.books.forEach(b => {
+    const el = books.querySelector(`.book[data-s="${b.sym}"]`);
+    if (!el) return;
+    el.querySelector('.spread').textContent = b.spread >= 0 ? b.spread + ' wide' : '—';
+    el.querySelector('.px.b').textContent = b.bid >= 0 ? fmtInt(b.bid) : '—';
+    el.querySelector('.px.a').textContent = b.ask >= 0 ? fmtInt(b.ask) : '—';
+    el.querySelector('.bq').textContent = fmtInt(b.bid_qty);
+    el.querySelector('.aq').textContent = fmtInt(b.ask_qty);
+  });
+
+  $('pubNote').textContent = fmtInt(d.publishes) + ' updates published';
+  const sup = num(d.suppress_pct, 0);
+  $('supprNum').textContent = sup.toFixed(2) + '%';
+  $('supprBar').style.width = sup + '%';
+
+  const cap = num(d.ring_cap, 0);
+  const ringPct = num(d.ring_pct, cap ? 100 * num(d.ring_depth, 0) / cap : 0);
+  $('ringNum').textContent = ringPct.toFixed(1) + '% of ' + fmtInt(cap);
+  const rb = $('ringBar');
+  rb.style.width = Math.min(100, ringPct) + '%';
+  rb.className = 'fill' + (ringPct > 50 ? ' bad' : ringPct > 10 ? ' warn' : '');
+  // Only the current window counts. Cumulative spins are dominated by startup
+  // and never decrease, so showing them would flag a problem that has been over
+  // for minutes.
+  const bpWin = num(d.backpressure_window, 0);
+  const ringExp = $('ringExp');
+  if (bpWin > 0) {
+    ringExp.innerHTML = 'Depth of the queue between the decoder and the book. '
+      + '<span style="color:var(--amber)">' + fmtInt(bpWin)
+      + ' producer spins against a full ring in the last window</span> — the feed is'
+      + ' arriving faster than the book can drain it right now.';
+  } else {
+    ringExp.innerHTML = 'Depth of the queue between the decoder and the book. '
+      + 'No producer spins in the last window: the book is draining the feed as fast as it arrives.'
+      + (num(d.backpressure,0) > 0
+          ? ' <span style="color:var(--ink-faint)">(' + fmtInt(d.backpressure)
+            + ' cumulative since launch, almost all during warm-up.)</span>' : '');
+  }
+}
+
+let es;
+function connect(){
+  es = new EventSource('/stream');
+  es.onmessage = e => {
+    try { render(JSON.parse(e.data)); }
+    catch (err) {
+      console.error('frame render failed:', err);
+      const b = $('banner');
+      b.className = 'banner show';
+      b.innerHTML = '<b>Frame could not be rendered.</b> ' + err.message
+        + ' — the engine binary is probably older than this page. Rebuild with <code>make</code>.';
+    }
+  };
+  es.onerror = () => {
+    $('dot').className = 'dot';
+    if (!last) $('offline').classList.add('show');
+  };
+}
+connect();
+
+let rt;
+addEventListener('resize', () => {
+  clearTimeout(rt);
+  rt = setTimeout(() => { if (last) { drawHist($('t2b'), last.tick_to_book, {window:last.window_s}); drawHist($('svc'), last.service, {window:last.window_s}); } }, 100);
+});
+setTimeout(() => { if (!last) $('offline').classList.add('show'); }, 1500);
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+build/
+web/node_modules/
+perf.data*
+flamegraph.svg
+bench.trace
+.DS_Store
