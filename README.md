@@ -1,11 +1,13 @@
 # Electronic Exchange Simulator & Low-Latency Trading System
 
+**Live demo: [matching-engine-tau-neon.vercel.app](https://matching-engine-tau-neon.vercel.app/)**: the real C++ engine compiled to WebAssembly, running in your browser: trade against a live order book and walk through price-time priority.
+
 A matching engine, order gateway, market data feed and trading terminal in
 C++20. Client orders arrive, cross against resting liquidity under strict
 price-time priority, and produce executions and a public feed that a separate
 book handler rebuilds exactly.
 
-**Try it in a browser:** the `site/` folder is an interactive explainer that runs
+**Try it in a browser:** [matching-engine-tau-neon.vercel.app](https://matching-engine-tau-neon.vercel.app/). The `site/` folder is an interactive explainer that runs
 this engine, compiled to WebAssembly, directly on the page: a live order book you
 can trade against, a six-step walkthrough of price-time priority, the feed and
 replica check, and a speed test.
