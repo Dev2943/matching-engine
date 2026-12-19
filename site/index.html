@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Low-Latency Matching Engine · Dev Golakiya</title>
+<meta name="description" content="An exchange matching engine in C++20, running live in your browser via WebAssembly. Place orders against simulated traders, watch price-time priority work, and see why it matches 14.8 million orders per second.">
+<meta name="author" content="Dev Golakiya">
+<meta name="theme-color" content="#09090B">
+<meta property="og:title" content="Low-Latency Matching Engine & Exchange Simulator">
+<meta property="og:description" content="The real C++20 engine, compiled to WebAssembly: trade against it, watch price-time priority, and see how it hits 14.8M orders/s.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2309090B'/%3E%3Crect x='14' y='14' width='36' height='8' rx='2' fill='%23FF6B6B'/%3E%3Crect x='14' y='26' width='26' height='6' rx='2' fill='%23FF6B6B' opacity='.6'/%3E%3Crect x='14' y='38' width='30' height='6' rx='2' fill='%2358D68D' opacity='.6'/%3E%3Crect x='14' y='48' width='36' height='4' rx='2' fill='%2358D68D'/%3E%3C/svg%3E">
+<link rel="preload" href="engine.wasm" as="fetch" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#market">Skip to the live market</a>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="https://github.com/Dev2943" target="_blank" rel="noopener noreferrer"><span class="dot" aria-hidden="true"></span>Dev Golakiya</a>
+    <nav aria-label="Sections">
+      <a href="#market">Live market</a>
+      <a href="#tour">Price-time priority</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#fast">Why it's fast</a>
+      <a href="#bench">Speed test</a>
+    </nav>
+    <a class="pill" href="https://github.com/Dev2943/matching-engine" target="_blank" rel="noopener noreferrer">Code ↗</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <p class="eyebrow">C++20 · Market microstructure · Low latency</p>
+    <h1>Low-Latency Matching Engine</h1>
+    <p class="lede">Every stock exchange runs a <strong>matching engine</strong>: the program that decides which buyer trades with which seller, at what price and in what order. This one is built from scratch in C++20, and <strong>the real engine is running on this page</strong>, compiled to WebAssembly. Nothing below is a recording or a mock-up.</p>
+    <div class="engine-status" id="engine-status" role="status"><span class="spin" aria-hidden="true"></span> Loading the engine…</div>
+    <dl class="stats">
+      <div><dt>orders per second</dt><dd>14.81M</dd><span>mixed stream, Apple M4</span></div>
+      <div><dt>median per command</dt><dd>49.5 ns</dd><span>matching engine alone</span></div>
+      <div><dt>test assertions</dt><dd>762,693</dd><span>zero failures</span></div>
+      <div><dt>worst-case latency cut</dt><dd>78×</dd><span>113 µs → 1.4 µs</span></div>
+    </dl>
+  </section>
+
+  <!-- ─────────────── LIVE MARKET ─────────────── -->
+  <section id="market" class="block">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>The order book, live</h2>
+        <p>Six simulated traders are quoting and trading. <span class="bid-t">Bids</span> are offers to buy, <span class="ask-t">asks</span> are offers to sell. Each block in a row is one order, in arrival order: the left-most block fills first. <span class="you-t">Your orders are blue.</span> You trade on equal terms: there is no special case for you anywhere in the engine.</p>
+      </div>
+
+      <div class="market">
+        <div class="card ladder-card">
+          <div class="ladder-head">
+            <div class="speed" role="group" aria-label="Market speed">
+              <span class="lbl">Market</span>
+              <button type="button" data-speed="0">Paused</button>
+              <button type="button" data-speed="6" aria-pressed="true">Slow</button>
+              <button type="button" data-speed="60">Busy</button>
+              <button type="button" data-speed="600">Frantic</button>
+            </div>
+            <button type="button" class="ghost" id="reset">Reset</button>
+          </div>
+          <div class="ladder" id="ladder" aria-label="Order book: asks above, bids below" role="region"></div>
+          <div class="ladder-legend"><span><i class="sw ask"></i>ask (sell)</span><span><i class="sw bid"></i>bid (buy)</span><span><i class="sw you"></i>your order</span><span class="muted">price · total size · orders in queue</span></div>
+        </div>
+
+        <div class="side">
+          <form class="card ticket" id="ticket" autocomplete="off">
+            <h3>Place an order</h3>
+            <div class="seg" role="group" aria-label="Side">
+              <button type="button" data-side="B" aria-pressed="true" class="buy">Buy</button>
+              <button type="button" data-side="S" aria-pressed="false" class="sell">Sell</button>
+            </div>
+            <div class="seg types" role="group" aria-label="Order type">
+              <button type="button" data-type="L" aria-pressed="true">Limit</button>
+              <button type="button" data-type="M" aria-pressed="false">Market</button>
+              <button type="button" data-type="I" aria-pressed="false">IOC</button>
+            </div>
+            <p class="type-help" id="type-help"></p>
+            <div class="row2">
+              <label>Price ($)<input id="price" type="number" step="0.01" min="0.01" max="655.35" inputmode="decimal"></label>
+              <label>Quantity<input id="qty" type="number" step="1" min="1" max="100000" value="300" inputmode="numeric"></label>
+            </div>
+            <button type="submit" class="submit" id="submit">Buy 300</button>
+            <div class="quick">
+              <button type="button" data-quick="join">Join the best bid</button>
+              <button type="button" data-quick="sweep">Buy 1,500 at market</button>
+              <button type="button" data-quick="ioc">Sell 200 IOC at best bid</button>
+            </div>
+          </form>
+
+          <div class="card">
+            <h3>What just happened</h3>
+            <ol class="story" id="story" aria-live="polite"><li class="muted">Place an order and the engine's response will be explained here.</li></ol>
+          </div>
+
+          <div class="card">
+            <h3>Your working orders</h3>
+            <ul class="working" id="working"><li class="muted">None yet.</li></ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card tape-card">
+        <h3>Trades <span class="muted">every execution prints at the resting order's price</span></h3>
+        <div class="tape" id="tape" aria-live="off"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────── TOUR ─────────────── -->
+  <section id="tour" class="block alt">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Price-time priority in six steps</h2>
+        <p>The rule every exchange uses: <strong>best price first</strong>; at the same price, <strong>first come, first served</strong>. Step through it with three traders on a fresh copy of the engine. Every result here is the engine's real output.</p>
+      </div>
+      <div class="tour">
+        <div class="card tour-text">
+          <div class="steps" id="steps" role="tablist" aria-label="Tour steps"></div>
+          <h3 id="tour-title"></h3>
+          <p id="tour-body"></p>
+          <ul class="engine-said" id="tour-said"></ul>
+          <div class="tour-nav">
+            <button type="button" class="ghost" id="tour-prev">← Back</button>
+            <button type="button" class="primary" id="tour-next">Next step →</button>
+          </div>
+        </div>
+        <div class="card tour-book">
+          <div class="mini" id="mini" role="region" aria-label="Order book for the tour"></div>
+          <div class="who"><span><b class="a">A</b> Alice</span><span><b class="b">B</b> Bob</span><span><b class="c">C</b> Carol</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────── PIPELINE ─────────────── -->
+  <section id="pipeline" class="block">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>The life of an order</h2>
+        <p>An order passes through four layers, each measured separately (median nanoseconds, 300,000 commands, 5 runs). The public feed is then used to rebuild the book somewhere else entirely, and checked against the venue.</p>
+      </div>
+      <ol class="pipe">
+        <li><b>Your order</b><span>browser</span></li>
+        <li><b>Order gateway</b><span>sessions, IDs, validation, reports</span><em>+109.4 ns</em></li>
+        <li><b>Matching engine</b><span>price-time priority, order types, self-match prevention</span><em>49.5 ns</em></li>
+        <li><b>Market data feed</b><span>sequenced, order-by-order</span><em>+5.2 ns<small>below the 31.2 ns resolution floor</small></em></li>
+        <li><b>Book replicator</b><span>rebuilds the book from the feed alone</span><em>+70.3 ns</em></li>
+      </ol>
+      <p class="pipe-total">End to end: <b>234.4 ns</b> median, from command in to a subscriber's rebuilt book.</p>
+
+      <div class="card proof">
+        <div class="proof-main">
+          <div class="badge" id="rep-badge">…</div>
+          <div>
+            <h3 id="rep-title">Replica check</h3>
+            <p id="rep-text">Waiting for the engine.</p>
+          </div>
+        </div>
+        <dl class="counters">
+          <div><dt>commands processed</dt><dd id="c-cmds">–</dd></div>
+          <div><dt>trades</dt><dd id="c-execs">–</dd></div>
+          <div><dt>feed messages</dt><dd id="c-md">–</dd></div>
+          <div><dt>applied by replica</dt><dd id="c-rep">–</dd></div>
+          <div><dt>self-matches prevented</dt><dd id="c-smp">–</dd></div>
+          <div><dt>book anomalies</dt><dd id="c-anom">–</dd></div>
+        </dl>
+        <p class="note">The test suite does this at 160 checkpoints across 40,001 commands (43,225 feed messages). This page does it live after every update: same prices, same size and order count at every level, same queue order within each level.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────── WHY FAST ─────────────── -->
+  <section id="fast" class="block alt">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Why it's fast</h2>
+        <p>Speed comes from data layout, not clever tricks: the hot path never allocates, never uses floating point, and keeps every lookup to a handful of memory reads.</p>
+      </div>
+
+      <div class="card bitmap-card">
+        <div class="bm-text">
+          <h3>Best price in three reads</h3>
+          <p>Prices are integer ticks (1 tick = $0.01 here), so a price is just an index into 65,536 slots. A three-level bitmap marks which prices have orders: 1,024 words of 64 bits cover every tick, 16 words summarise those, and one word summarises the 16. Finding the best price is <b>three dependent loads and three bit-scan instructions</b> (count-leading-zeros for the best bid, count-trailing-zeros for the best ask), and the result is also cached in a plain integer, so the common read costs nothing. A <code>std::map</code> would chase pointers through a red-black tree on the hottest read in the system.</p>
+          <p class="path" id="bm-path">Live path for the current best ask appears here.</p>
+        </div>
+        <div class="bm-viz" id="bm-viz" aria-hidden="true"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h3>An order is exactly 32 bytes</h3>
+          <p>Two orders fit in one 64-byte cache line, pinned by a <code>static_assert</code>. Self-match prevention needed an owner account; it went into 4 bytes of padding that already existed, so the feature cost no memory.</p>
+          <div class="layout" id="layout"></div>
+          <p class="note" id="sizeof">Checked in your browser: <code>sizeof(Order)</code> = …</p>
+        </div>
+        <div class="card">
+          <h3>Other decisions that matter</h3>
+          <ul class="dots">
+            <li><b>No allocation on the hot path.</b> Orders live in a pre-sized pool with a free list; queues are linked through the pool.</li>
+            <li><b>Open addressing with backward-shift deletion</b> for order-id lookup, so endless add/cancel churn never degrades the table with tombstones.</li>
+            <li><b>Single writer.</b> One thread owns the book, so matching is deterministic and replayable: the same input always produces the same trades.</li>
+            <li><b>Exchange-assigned order IDs.</b> Clients pick their own IDs; the venue keys on (session, client ID) and publishes its own, the way FIX separates ClOrdID from OrderID.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h3>Measured per operation</h3>
+          <table class="tbl">
+            <thead><tr><th>operation</th><th>p50</th><th>p99</th></tr></thead>
+            <tbody>
+              <tr><td>add (rests)</td><td>63.8 ns</td><td>89.8 ns</td></tr>
+              <tr><td>cancel</td><td>63.8 ns</td><td>89.8 ns</td></tr>
+              <tr><td>match, 1 level</td><td>37.8 ns</td><td>70.3 ns</td></tr>
+              <tr><td>match, 3 levels</td><td>76.8 ns</td><td>152.3 ns</td></tr>
+              <tr><td>match, 10 levels</td><td>177.1 ns</td><td>237.0 ns</td></tr>
+            </tbody>
+          </table>
+          <p class="note">Apple M4, Apple clang 17, -O3. A one-level match is faster than an add: an order that fills completely never rests, so it skips the pool, the index and the bitmap.</p>
+        </div>
+        <div class="card">
+          <h3>Fixing the tail: 78× on the worst case</h3>
+          <p>Two hash maps on the order-entry path grew without bound and rehashed every element on each doubling. Pre-sizing them fixed the tail without moving the median.</p>
+          <div class="tail" id="tail" role="img" aria-label="Latency before and after: p99.99 fell from 41,576 to 1,266 nanoseconds; maximum fell from 113,035 to 1,441 nanoseconds."></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ─────────────── BENCH ─────────────── -->
+  <section id="bench" class="block">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Speed test, in your browser</h2>
+        <p>Run 300,000 orders through the engine right here, with the same workload mix as the native benchmark's mixed stream: 80% passive, 12% aggressive, 20% cancels. The engine allocates nothing while it runs, so the timing is pure matching. Your number depends on your device and browser; the native figure was measured on an Apple M4.</p>
+      </div>
+      <div class="card bench">
+        <button type="button" class="primary" id="bench-btn" disabled>Run 300,000 orders</button>
+        <dl class="bench-out" id="bench-out" aria-live="polite">
+          <div><dt>your browser</dt><dd id="b-rate">–</dd><span id="b-time"></span></div>
+          <div><dt>native, Apple M4</dt><dd>14.81M/s</dd><span>make bench-match</span></div>
+          <div><dt>trades produced</dt><dd id="b-execs">–</dd><span id="b-qty"></span></div>
+          <div><dt>book after the run</dt><dd id="b-book">–</dd><span id="b-anom"></span></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt">
+    <div class="wrap grid2">
+      <div class="card">
+        <h3>What didn't work</h3>
+        <ul class="dots">
+          <li><b>Huge pages:</b> 27% faster random access on x86, no effect on Apple Silicon (bigger pages and TLB already).</li>
+          <li><b>Conditional publishing:</b> no latency change, but a slow consumer went from missing 99.99% of states to 0.28%.</li>
+          <li><b>Shrinking the ring buffer 16×:</b> moved p50 by 2.6 ns, inside the noise. Rejected.</li>
+          <li><b>Cache pollution theory:</b> predicted the gap would widen with feed size. It narrowed. Rejected by the data.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>When the measurement lied</h3>
+        <ul class="dots">
+          <li>A pacer that sprinted to catch up after a stall, making tick-to-book swing between 224 ns and 1.84 ms.</li>
+          <li>A percentile function that returned 0 ns for any sample under 101.</li>
+          <li>A benchmark that reported a <em>negative</em> cost for adding market data, now guarded by a resolution floor.</li>
+          <li>Instrumentation that read another core's atomic every message and halved throughput.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <span>Built by <a href="https://github.com/Dev2943" target="_blank" rel="noopener noreferrer">Dev Golakiya</a>. The C++20 engine in <code>include/md/</code> runs here unmodified, compiled to WebAssembly by <code>wasm/build.sh</code>.</span>
+  <a href="https://github.com/Dev2943/matching-engine" target="_blank" rel="noopener noreferrer">github.com/Dev2943/matching-engine ↗</a>
+</footer>
+
+<noscript><p class="wrap">This page runs the matching engine in your browser and needs JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

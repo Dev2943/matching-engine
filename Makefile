@@ -18,7 +18,7 @@ CXXFLAGS ?= -std=c++20 -O3 $(ARCHFLAGS) -DNDEBUG -Wall -Wextra -Iinclude
 LDFLAGS  ?= -pthread
 
 BIN := build
-.PHONY: all test run bench stream venue terminal clean asan tsan profile info bench-match bench-pipeline
+.PHONY: all test run bench stream venue terminal clean asan tsan profile info bench-match bench-pipeline wasm
 
 all: $(BIN)/bench $(BIN)/tests $(BIN)/tests_matching $(BIN)/tests_gateway $(BIN)/tests_md $(BIN)/bench_match $(BIN)/bench_pipeline $(BIN)/venue $(BIN)/stream
 
@@ -125,6 +125,10 @@ profile: $(BIN)/bench
 	perf script | stackcollapse-perf.pl | flamegraph.pl > flamegraph.svg
 	@echo "wrote flamegraph.svg"
 endif
+
+# Browser build of the engine for site/ (needs clang with a wasm32-wasi sysroot; see wasm/build.sh)
+wasm:
+	./wasm/build.sh
 
 clean:
 	rm -rf $(BIN) perf.data perf.data.old flamegraph.svg bench.trace
