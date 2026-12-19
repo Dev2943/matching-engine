@@ -5,6 +5,11 @@ C++20. Client orders arrive, cross against resting liquidity under strict
 price-time priority, and produce executions and a public feed that a separate
 book handler rebuilds exactly.
 
+**Try it in a browser:** the `site/` folder is an interactive explainer that runs
+this engine, compiled to WebAssembly, directly on the page: a live order book you
+can trade against, a six-step walkthrough of price-time priority, the feed and
+replica check, and a speed test.
+
 Every number below was measured on the machine named beside it. Nothing here is
 estimated, and where a measurement could not resolve an effect, it says so.
 
@@ -292,6 +297,19 @@ You trade as session 100 on your own account, and there is no special case for
 you anywhere in the engine. Place a bid behind a simulated bid at the same price
 and you fill second.
 
+**Interactive explainer (WebAssembly):**
+
+```bash
+make wasm                     # clang → site/engine.wasm (85 KB, no imports)
+cd site && python3 -m http.server 8000
+```
+
+`wasm/engine_api.cpp` is a thin C bridge over the unmodified headers in
+`include/md/`: the gateway, matching engine, feed, replicator and simulator all
+run in the browser exactly as they do natively. A scripted session produces
+byte-identical output from the native and WebAssembly builds. The site is
+static, so it deploys anywhere; `vercel.json` serves `site/`.
+
 **Feed handler dashboard** (the other half of the project):
 
 ```bash
@@ -319,6 +337,8 @@ include/md/
 src/                 venue, three benchmarks, feed-handler stream
 tests/               four suites
 web/                 WebSocket bridge, terminal, feed dashboard
+wasm/                C bridge + build script for the browser engine
+site/                static explainer page; engine.wasm is built from wasm/
 ```
 
 ## Known limits
